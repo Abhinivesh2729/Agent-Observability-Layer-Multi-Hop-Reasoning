@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from langsmith import trace as ls_trace  # roots each run as one LangSmith trace
 from pydantic import BaseModel, Field
 
 from backend.agent.graph import get_graph
@@ -88,7 +89,14 @@ def execute_graph(
     )
     try:
         graph = get_graph()
-        final_state = graph.invoke(state)
+        with ls_trace(
+            name="agent_run",
+            run_type="chain",
+            inputs={"query": query},
+            metadata={"run_id": run_id, "trace_id": trace_id},
+        ) as ls_run:
+            final_state = graph.invoke(state)
+            ls_run.end(outputs=final_state)
     except Exception as exc:  # unexpected bug, not a modeled agent failure
         finish_run(run_id, status=RunStatus.ERROR, fatal_error=f"Unexpected error: {exc}")
         return

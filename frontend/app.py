@@ -153,6 +153,9 @@ def render_summary(data: dict) -> None:
         st.markdown("**Final Answer**")
         st.info(data["final_answer"])
 
+    # This run is also mirrored to LangSmith (if configured); filter by trace_id to find it there.
+    st.caption(f"🔗 LangSmith trace_id: `{data['trace_id']}` — [open LangSmith](https://smith.langchain.com)")
+
 
 # --- Section A: Input -------------------------------------------------------
 
@@ -177,22 +180,6 @@ st.text_area(
     placeholder=EXAMPLE_QUERIES[0],
 )
 
-st.caption("Example questions:")
-ex_cols = st.columns(len(EXAMPLE_QUERIES))
-for col, example in zip(ex_cols, EXAMPLE_QUERIES):
-    short = example if len(example) <= 55 else example[:52] + "…"
-    if col.button(short, use_container_width=True, key=f"ex_{hash(example)}"):
-        st.session_state.pending_example = example
-        st.rerun()
-
-with st.expander("⚙️ Demo Mode (optional — for demonstrating error handling)"):
-    st.caption(
-        "These simulate a failure or added latency on the first tool call only, "
-        "for this run only. Never mixed into a normal run unless enabled here."
-    )
-    d1, d2 = st.columns(2)
-    sim_failure = d1.checkbox("Simulate tool failure")
-    sim_slow = d2.checkbox(f"Simulate slow tool (+{DEMO_SLOW_DELAY_SECONDS}s)")
 
 run_clicked = st.button(
     "▶ Run Agent", type="primary", disabled=not st.session_state.query_text.strip()
@@ -208,7 +195,7 @@ if run_clicked:
     try:
         resp = httpx.post(
             f"{API_BASE}/agent/run",
-            json={"query": query, "simulate_failure": sim_failure, "simulate_slow": sim_slow},
+            json={"query": query},
             timeout=10,
         )
         resp.raise_for_status()

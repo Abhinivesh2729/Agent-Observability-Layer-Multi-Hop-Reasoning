@@ -15,6 +15,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 
+from langsmith import trace as ls_trace  # optional LangSmith mirror of every observation
+
 from backend.observability.models import (
     AgentRun,
     Observation,
@@ -26,6 +28,13 @@ from backend.observability.models import (
 _LOCK = threading.RLock()
 _RUN_STORE: dict[str, AgentRun] = {}
 _SEQUENCE_COUNTERS: dict[str, int] = {}
+
+# Maps our ObservationType to LangSmith's run_type vocabulary.
+_LANGSMITH_RUN_TYPE = {
+    ObservationType.NODE: "chain",
+    ObservationType.LLM: "llm",
+    ObservationType.TOOL: "tool",
+}
 
 
 def create_run(
@@ -117,11 +126,19 @@ def observe(
     with _LOCK:
         run.observations.append(obs)
 
-    try:
-        yield obs
-        obs.finish(ObservationStatus.SUCCESS)
-    except Exception as exc:
-        obs.error_type = type(exc).__name__
-        obs.error_message = str(exc)
-        obs.finish(ObservationStatus.ERROR)
-        raise
+    # Mirrors this observation to LangSmith; no-ops entirely if tracing is unconfigured.
+    with ls_trace(
+        name=node_name,
+        run_type=_LANGSMITH_RUN_TYPE[node_type],
+        inputs=input_data,
+        metadata={"run_id": run_id, "trace_id": run.trace_id},
+    ) as ls_run:
+        try:
+            yield obs
+            obs.finish(ObservationStatus.SUCCESS)
+            ls_run.end(outputs=obs.output_data)
+        except Exception as exc:
+            obs.error_type = type(exc).__name__
+            obs.error_message = str(exc)
+            obs.finish(ObservationStatus.ERROR)
+            raise
